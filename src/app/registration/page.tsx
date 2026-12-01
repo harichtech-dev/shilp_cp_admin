@@ -417,6 +417,7 @@ import {
   ArrowRight,
   Shield,
   TrendingUp,
+  KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -425,6 +426,9 @@ import { toast } from "sonner";
  * Split-panel layout (brand / form). Collects name, email, phone, company and
  * an optional logo, submits as FormData to the public-register API, and on
  * success redirects to the SHILP website after a 5-second countdown.
+ * If the email / mobile is already registered, the API emails a 6-digit code
+ * to the email saved on that account; after entering it, the same form data
+ * updates the existing record (no duplicate is created).
  */
 export default function ChannelProviderRegistration() {
   const [loading, setLoading] = useState(false);
@@ -442,6 +446,57 @@ export default function ChannelProviderRegistration() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
+
+  // OTP step - shown when the email / mobile is already registered
+  const [step, setStep] = useState<"form" | "otp">("form");
+  const [otp, setOtp] = useState("");
+  const [maskedEmail, setMaskedEmail] = useState("");
+  const [resendIn, setResendIn] = useState(0);
+
+  /** buildFormData — Form fields + optional logo (+ OTP when verifying). */
+  const buildFormData = (extra?: Record<string, string>) => {
+    const formData = new FormData();
+    formData.append("name", form.name);
+    formData.append("email", form.email);
+    formData.append("phone", form.phone);
+    formData.append("company", form.company);
+    if (logo) formData.append("logo", logo);
+    Object.entries(extra ?? {}).forEach(([k, v]) => formData.append(k, v));
+    return formData;
+  };
+
+  /** startResendTimer — Counts down until "Resend code" is allowed again. */
+  const startResendTimer = (seconds: number) => {
+    setResendIn(seconds);
+    const timer = setInterval(() => {
+      setResendIn((s) => {
+        if (s <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+  };
+
+  /** finishWithRedirect — Success message, clear the form, redirect after 5 seconds. */
+  const finishWithRedirect = (msg: string) => {
+    setSuccess(true);
+    setMessage(msg);
+    setForm({ name: "", email: "", phone: "", company: "" });
+    setLogo(null);
+    setOtp("");
+    let seconds = 5;
+    setCountdown(seconds);
+    const timer = setInterval(() => {
+      seconds--;
+      setCountdown(seconds);
+      if (seconds === 0) {
+        clearInterval(timer);
+        window.location.href = "https://shilp.co.in";
+      }
+    }, 1000);
+  };
 
   /** handleChange — Updates the edited form field and clears its error message. */
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -469,53 +524,34 @@ export default function ChannelProviderRegistration() {
    * API. On success starts a 5-second countdown then redirects to shilp.co.in;
    * on error shows the server-provided message.
    */
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!validate()) return;
     setLoading(true);
     setMessage("");
 
     try {
-      const formData = new FormData();
-      formData.append("name", form.name);
-      formData.append("email", form.email);
-      formData.append("phone", form.phone);
-      formData.append("company", form.company);
-      if (logo) formData.append("logo", logo);
-
       // POST multipart form (fields + optional logo) to the public-register API
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/users/public-register`,
-        { method: "POST", body: formData },
+        { method: "POST", body: buildFormData() },
       );
       const result = await response.json();
 
-      if (result.success) {
-        if (result.message === "User already exists") {
-          toast.error("User already exists with this phone/email");
-          setSuccess(false);
-          setMessage(result.message);
-          return;
-        }
-        toast.success("Registration successful");
+      if (result.success && result.otpRequired) {
+        // Already registered -> verify by email code, then update
+        setStep("otp");
         setSuccess(true);
+        setMaskedEmail(result.data?.maskedEmail ?? "");
         setMessage(result.message);
-        setForm({ name: "", email: "", phone: "", company: "" });
-        setLogo(null);
-        // Start a 5-second countdown, then redirect to the SHILP website
-        let seconds = 5;
+        startResendTimer(result.data?.resendInSeconds ?? 60);
+        toast.info("You're already registered. Check your email for the code.");
+        return;
+      }
 
-        setCountdown(seconds);
-        const timer = setInterval(() => {
-          seconds--;
-
-          setCountdown(seconds);
-
-          if (seconds === 0) {
-            clearInterval(timer);
-            window.location.href = "https://shilp.co.in";
-          }
-        }, 1000);
+      if (result.success) {
+        toast.success("Registration successful");
+        finishWithRedirect(result.message);
       } else {
         setSuccess(false);
         setMessage(result.message);
@@ -525,8 +561,51 @@ export default function ChannelProviderRegistration() {
       setMessage("Something went wrong");
     } finally {
       setLoading(false);
-      setForm({ name: "", email: "", phone: "", company: "" });
     }
+  };
+
+  /**
+   * handleVerifyOtp — Sends the code together with the form data. On success
+   * the existing registration is updated and the user is redirected.
+   */
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^[0-9]{6}$/.test(otp)) {
+      setSuccess(false);
+      setMessage("Enter the 6-digit code sent to your email");
+      return;
+    }
+    setLoading(true);
+    setMessage("");
+
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/users/public-register/verify-otp`,
+        { method: "POST", body: buildFormData({ otp }) },
+      );
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success("Details updated successfully");
+        setStep("form");
+        finishWithRedirect(result.message);
+      } else {
+        setSuccess(false);
+        setMessage(result.message);
+      }
+    } catch {
+      setSuccess(false);
+      setMessage("Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** backToForm — Leave the OTP step to change the entered details. */
+  const backToForm = () => {
+    setStep("form");
+    setOtp("");
+    setMessage("");
   };
 
   /** inputWrapClass — Returns the input container classes, highlighting errors or the focused field. */
@@ -662,7 +741,98 @@ export default function ChannelProviderRegistration() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          {step === "otp" && (
+            <form onSubmit={handleVerifyOtp} className="flex flex-col gap-4">
+              <div className="flex items-start gap-3 p-4 rounded-xl border border-zinc-200 bg-zinc-50">
+                <div className="w-9 h-9 rounded-lg bg-zinc-900 flex items-center justify-center shrink-0">
+                  <Shield size={16} className="text-white" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-zinc-900">
+                    You&apos;re already registered
+                  </p>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    To update your details, enter the 6-digit code we sent to{" "}
+                    <b className="text-zinc-700">{maskedEmail}</b>. The code is valid for
+                    10 minutes.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>Verification Code</label>
+                <div className={inputWrapClass("otp")}>
+                  <KeyRound size={14} className={iconColor("otp")} />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="••••••"
+                    onFocus={() => setFocusedField("otp")}
+                    onBlur={() => setFocusedField(null)}
+                    className="flex-1 bg-transparent outline-none text-lg tracking-[0.5em] text-zinc-800 placeholder:text-zinc-300"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || otp.length !== 6}
+                className="w-full h-12 flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold tracking-wide transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <>
+                    <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin shrink-0" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    Verify &amp; Update Details
+                    <ArrowRight size={16} />
+                  </>
+                )}
+              </button>
+
+              <div className="flex justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={backToForm}
+                  disabled={loading}
+                  className="text-zinc-500 hover:text-zinc-900"
+                >
+                  ← Edit details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSubmit()}
+                  disabled={loading || resendIn > 0}
+                  className="text-zinc-900 font-semibold disabled:text-zinc-400"
+                >
+                  {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
+                </button>
+              </div>
+
+              {message && (
+                <div
+                  className={`text-center text-xs font-medium px-4 py-3 rounded-xl border ${
+                    success
+                      ? "bg-green-50 border-green-200 text-green-700"
+                      : "bg-red-50 border-red-200 text-red-600"
+                  }`}
+                >
+                  <p>{message}</p>
+                </div>
+              )}
+            </form>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className={`flex flex-col gap-4 ${step === "otp" ? "hidden" : ""}`}
+          >
             {/* Full Name */}
             <div>
               <label className={labelClass}>Full Name</label>
