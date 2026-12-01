@@ -57,6 +57,7 @@ const downloadTemplate = () => {
   const csv = [
     "name,email,phone,company,logo,status",
     "Rahul Mehta,rahul@example.com,9876543210,Mehta Builders,,Active",
+    "Amit Patel,,9898989898,,,Active",
     "Priya Shah,priya@example.com,919812345678,Shah Realty,https://example.com/logo.png,Inactive",
   ].join("\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
@@ -141,10 +142,11 @@ export default function ImportUsersModal({ onClose, onImported }: Props) {
             <div className="space-y-4">
               <p className="text-sm text-gray-600">
                 Upload a <b>.csv</b>, <b>.xlsx</b> or <b>.xls</b> file with columns{" "}
-                <code>name, email, phone, company, logo, status</code>. Users already in
-                the system are matched by <b>email</b> (or <b>phone</b> if the email is
-                new) and updated instead of duplicated. Empty cells keep the current
-                value. Logo (image URL) and status are optional.
+                <code>name, email, phone, company, logo, status</code>. New users need a{" "}
+                <b>name</b> and <b>phone</b>; email, company, logo (image URL) and status
+                are optional. Users already in the system are matched by <b>email</b> (or{" "}
+                <b>phone</b> if there is no email or it is new) and updated instead of
+                duplicated. Empty cells keep the current value.
               </p>
 
               <button
