@@ -426,9 +426,10 @@ import { toast } from "sonner";
  * Split-panel layout (brand / form). Collects name, email, phone, company and
  * an optional logo, submits as FormData to the public-register API, and on
  * success redirects to the SHILP website after a 5-second countdown.
- * If the email / mobile is already registered, the API emails a 6-digit code
- * to the email saved on that account; after entering it, the same form data
- * updates the existing record (no duplicate is created).
+ * If the email / mobile is already registered, the API sends a 6-digit code
+ * to the email saved on that account (or to its WhatsApp number when it has no
+ * email); after entering it, the same form data updates the existing record
+ * (no duplicate is created).
  */
 export default function ChannelProviderRegistration() {
   const [loading, setLoading] = useState(false);
@@ -450,7 +451,8 @@ export default function ChannelProviderRegistration() {
   // OTP step - shown when the email / mobile is already registered
   const [step, setStep] = useState<"form" | "otp">("form");
   const [otp, setOtp] = useState("");
-  const [maskedEmail, setMaskedEmail] = useState("");
+  const [sentTo, setSentTo] = useState("");
+  const [otpChannel, setOtpChannel] = useState<"email" | "whatsapp">("email");
   const [resendIn, setResendIn] = useState(0);
 
   /** buildFormData — Form fields + optional logo (+ OTP when verifying). */
@@ -542,10 +544,15 @@ export default function ChannelProviderRegistration() {
         // Already registered -> verify by email code, then update
         setStep("otp");
         setSuccess(true);
-        setMaskedEmail(result.data?.maskedEmail ?? "");
+        setSentTo(result.data?.sentTo ?? "");
+        setOtpChannel(result.data?.channel === "whatsapp" ? "whatsapp" : "email");
         setMessage(result.message);
         startResendTimer(result.data?.resendInSeconds ?? 60);
-        toast.info("You're already registered. Check your email for the code.");
+        toast.info(
+          result.data?.channel === "whatsapp"
+            ? "You're already registered. Check WhatsApp for the code."
+            : "You're already registered. Check your email for the code.",
+        );
         return;
       }
 
@@ -572,7 +579,9 @@ export default function ChannelProviderRegistration() {
     e.preventDefault();
     if (!/^[0-9]{6}$/.test(otp)) {
       setSuccess(false);
-      setMessage("Enter the 6-digit code sent to your email");
+      setMessage(
+        `Enter the 6-digit code sent to your ${otpChannel === "whatsapp" ? "WhatsApp" : "email"}`,
+      );
       return;
     }
     setLoading(true);
@@ -753,7 +762,8 @@ export default function ChannelProviderRegistration() {
                   </p>
                   <p className="text-xs text-zinc-500 mt-0.5">
                     To update your details, enter the 6-digit code we sent to{" "}
-                    <b className="text-zinc-700">{maskedEmail}</b>. The code is valid for
+                    {otpChannel === "whatsapp" ? "your WhatsApp number " : ""}
+                    <b className="text-zinc-700">{sentTo}</b>. The code is valid for
                     10 minutes.
                   </p>
                 </div>
