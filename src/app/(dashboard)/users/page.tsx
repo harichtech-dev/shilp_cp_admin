@@ -10,11 +10,12 @@ import {
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Image from "next/image";
+import ImportUsersModal from "./ImportUsersModal";
 
 /**
  * Route: /users
  * Lists all users in a table with search, pagination, CSV export, a
- * registration-link copier, and per-user view/edit/delete/status actions.
+ * registration-link copier, CSV/Excel import, and per-user view/edit/delete/status actions.
  * Also supports bulk activate/deactivate across the whole user list.
  */
 interface User {
@@ -46,6 +47,7 @@ export default function UsersPage() {
   const [pagination, setPagination] = useState<Pagination>({
     pages: 0,
   });
+  const [showImport, setShowImport] = useState(false);
   const router = useRouter();
 
   // Bulk status logic - checks whether every user is currently active
@@ -258,6 +260,13 @@ export default function UsersPage() {
           </button>
 
           <button
+            onClick={() => setShowImport(true)}
+            className="bg-gray-900 text-white px-5 py-2 rounded-lg shadow hover:bg-gray-800 transition"
+          >
+            Import Users
+          </button>
+
+          <button
             onClick={() => router.push("/users/add")}
             className="bg-primary text-primary-foreground px-5 py-2 rounded-lg shadow hover:scale-105 transition"
           >
@@ -265,6 +274,17 @@ export default function UsersPage() {
           </button>
         </div>
       </div>
+
+      {/* IMPORT MODAL - CSV / Excel import with preview */}
+      {showImport && (
+        <ImportUsersModal
+          onClose={() => setShowImport(false)}
+          onImported={() => {
+            setPage(1);
+            fetchUsers();
+          }}
+        />
+      )}
 
       {/* SEARCH */}
       <input

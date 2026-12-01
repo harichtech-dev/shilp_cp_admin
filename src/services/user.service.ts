@@ -144,3 +144,78 @@ export const updateAllUsersStatus = async (status: number) => {
   const res = await api.patch("/users/status/bulk", { status });
   return res.data;
 };
+
+/**
+ * IMPORT TYPES - Shapes returned by the CSV / Excel import endpoints.
+ */
+export type ImportRowData = {
+  name: string;
+  email: string;
+  phone: string;
+  company: string;
+  logo: string;
+  status?: number;
+};
+
+export type ImportPreviewRow = {
+  row: number;
+  action: "create" | "update" | "unchanged" | "skipped" | "error";
+  data: ImportRowData;
+  errors: string[];
+  message?: string;
+  matchedBy?: "email" | "phone";
+  existing?: ImportRowData & { _id: string };
+  changes?: Record<string, { from: unknown; to: unknown }>;
+};
+
+export type ImportPreview = {
+  summary: {
+    total: number;
+    create: number;
+    update: number;
+    unchanged: number;
+    skipped: number;
+    error: number;
+  };
+  rows: ImportPreviewRow[];
+};
+
+export type ImportResult = {
+  summary: {
+    total: number;
+    created: number;
+    updated: number;
+    unchanged: number;
+    skipped: number;
+    failed: number;
+  };
+  errors: { row: number; error: string }[];
+};
+
+/**
+ * PREVIEW IMPORT USERS - Upload a CSV / Excel file and see what will happen.
+ * Calls: POST /users/import/preview (multipart/form-data, field "file")
+ * Nothing is saved.
+ */
+export const previewImportUsers = async (file: File): Promise<ImportPreview> => {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await api.post("/users/import/preview", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data.data;
+};
+
+/**
+ * CONFIRM IMPORT USERS - Import the same file for real.
+ * Calls: POST /users/import/confirm (multipart/form-data, field "file")
+ * New users are created; users matched by email (else phone) are updated.
+ */
+export const confirmImportUsers = async (file: File): Promise<ImportResult> => {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await api.post("/users/import/confirm", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data.data;
+};
