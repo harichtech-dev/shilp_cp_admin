@@ -35,6 +35,24 @@ interface Pagination {
 }
 
 /**
+ * Builds a compact page list: first, last, and a window around the current
+ * page, with "..." for gaps. e.g. 1 ... 8 9 [10] 11 12 ... 31
+ */
+function getPageNumbers(current: number, total: number): (number | "...")[] {
+  const delta = 2;
+  const pages: (number | "...")[] = [];
+  let last = 0;
+  for (let i = 1; i <= total; i++) {
+    if (i === 1 || i === total || (i >= current - delta && i <= current + delta)) {
+      if (last && i - last > 1) pages.push("...");
+      pages.push(i);
+      last = i;
+    }
+  }
+  return pages;
+}
+
+/**
  * UsersPage - Main users listing page.
  * Manages fetching, searching and paginating users, plus CSV export,
  * registration-link copy, single/bulk status toggles and deletion.
@@ -441,18 +459,40 @@ export default function UsersPage() {
       </div>
       {/* PAGINATION */}
       {pagination.pages > 1 && (
-        <div className="flex justify-center gap-2">
-          {Array.from({ length: pagination.pages }).map((_, i) => (
-            <button
-              key={i}
-              onClick={() => setPage(i + 1)}
-              className={`px-3 py-1 rounded ${
-                page === i + 1 ? "bg-black text-white" : "bg-gray-200"
-              }`}
-            >
-              {i + 1}
-            </button>
-          ))}
+        <div className="flex flex-wrap justify-center items-center gap-2 mt-4">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page === 1}
+            className="px-3 py-1 rounded bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            ‹
+          </button>
+
+          {getPageNumbers(page, pagination.pages).map((p, i) =>
+            p === "..." ? (
+              <span key={`ellipsis-${i}`} className="px-2 text-gray-500">
+                …
+              </span>
+            ) : (
+              <button
+                key={p}
+                onClick={() => setPage(p)}
+                className={`px-3 py-1 rounded ${
+                  page === p ? "bg-black text-white" : "bg-gray-200"
+                }`}
+              >
+                {p}
+              </button>
+            )
+          )}
+
+          <button
+            onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))}
+            disabled={page === pagination.pages}
+            className="px-3 py-1 rounded bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            ›
+          </button>
         </div>
       )}
     </div>
